@@ -23,6 +23,8 @@ const ERR = {
   already_drawn: 'Winner already drawn.',
   lottery_has_orders: 'This lottery has orders and cannot be deleted.',
   file_too_large: 'File is larger than 10MB.',
+  bad_price: 'Ticket price must be a number of 1 or more.',
+  lottery_drawn: 'A winner was already drawn, so this lottery can no longer be edited.',
   empty_announcement: 'Write some text or choose a photo.',
   text_too_long: 'Text is too long (max 4000 characters).',
   broadcast_running: 'Another announcement is still being sent. Please wait.',
@@ -75,6 +77,51 @@ async function createLottery() {
     await loadLotteries(); loadStats()
   } catch (e) { fail(e) }
 }
+/* edit an existing lottery */
+const editing = ref(null)
+const editForm = ref({})
+const saving = ref(false)
+const toLocalInput = (d) => {
+  const x = new Date(d)
+  x.setMinutes(x.getMinutes() - x.getTimezoneOffset())
+  return x.toISOString().slice(0, 16)
+}
+function startEdit(l) {
+  editing.value = l.id
+  editForm.value = {
+    title: l.title,
+    carName: l.carName,
+    carColor: l.carColor,
+    ticketPrice: l.ticketPrice,
+    totalTickets: l.totalTickets,
+    endsAt: toLocalInput(l.endsAt),
+  }
+}
+async function saveEdit(l) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    const f = editForm.value
+    await api.patch(`/api/admin/lotteries/${l.id}`, {
+      title: f.title,
+      carName: f.carName,
+      carColor: f.carColor,
+      ticketPrice: Number(f.ticketPrice),
+      totalTickets: Number(f.totalTickets),
+      endsAt: new Date(f.endsAt).toISOString(),
+    })
+    ok('Lottery updated')
+    editing.value = null
+    await loadLotteries()
+  } catch (e) {
+    if (e.code === 'tickets_below_sold') {
+      app.showToast(`Tickets cannot be lower than ${e.data.min}, because ticket number ${e.data.min} is already sold or waiting for payment.`)
+    } else fail(e)
+  } finally {
+    saving.value = false
+  }
+}
+
 async function patchLottery(l, body) {
   try { await api.patch(`/api/admin/lotteries/${l.id}`, body); await loadLotteries() } catch (e) { fail(e) }
 }
@@ -289,12 +336,47 @@ const dt = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: '
         </div>
       </div>
       <div class="flex flex-wrap gap-2 mt-3">
+        <button v-if="l.status !== 'DRAWN'" class="btn btn-ghost btn-sm" style="color: var(--text)"
+                @click="editing === l.id ? (editing = null) : startEdit(l)">
+          <Icon name="edit" :size="16" /> Edit
+        </button>
         <button v-if="l.status !== 'DRAWN'" class="btn btn-ghost btn-sm" @click="patchLottery(l, { featured: !l.featured })">{{ l.featured ? '★ Unfeature' : '☆ Feature' }}</button>
         <button v-if="l.status === 'ACTIVE'" class="btn btn-ghost btn-sm" @click="patchLottery(l, { status: 'CLOSED' })">Close sales</button>
         <button v-else-if="l.status === 'CLOSED'" class="btn btn-ghost btn-sm" @click="patchLottery(l, { status: 'ACTIVE' })">Reopen</button>
         <button v-if="l.status !== 'DRAWN'" class="btn btn-gold btn-sm" @click="draw(l)"><Icon name="trophy" :size="16" /> Draw winner</button>
         <button class="btn btn-danger btn-sm" @click="removeLottery(l)"><Icon name="trash" :size="16" /></button>
       </div>
+
+      <form v-if="editing === l.id" class="flex flex-col gap-3 mt-4 pt-4" style="border-top: 1px solid var(--line)"
+            @submit.prevent="saveEdit(l)">
+        <b>Edit lottery</b>
+        <label class="label m-0">Lottery name</label>
+        <div class="ibox"><input v-model="editForm.title" maxlength="80" required /></div>
+        <label class="label m-0">Car name</label>
+        <div class="ibox"><input v-model="editForm.carName" maxlength="80" required /></div>
+        <label class="label m-0">Car colour</label>
+        <div class="ibox"><input v-model="editForm.carColor" maxlength="80" required /></div>
+        <div class="flex gap-3">
+          <div class="flex-1">
+            <label class="label">Ticket price (Birr)</label>
+            <div class="ibox"><input v-model.number="editForm.ticketPrice" type="number" min="1" required /></div>
+          </div>
+          <div class="flex-1">
+            <label class="label">Number of tickets</label>
+            <div class="ibox"><input v-model.number="editForm.totalTickets" type="number" min="1" max="4000" required /></div>
+          </div>
+        </div>
+        <p v-if="l.sold" class="muted text-[12px] m-0">
+          {{ fmt(l.sold) }} ticket(s) are already sold or waiting for payment. You can raise the number of tickets, but not
+          go below a number that is already sold. Orders already placed keep their old price.
+        </p>
+        <label class="label m-0">Ends at</label>
+        <div class="ibox"><input v-model="editForm.endsAt" type="datetime-local" required /></div>
+        <div class="flex gap-2">
+          <button type="button" class="btn btn-ghost btn-sm flex-1" @click="editing = null">Cancel</button>
+          <button class="btn btn-green btn-sm flex-1" :disabled="saving">{{ saving ? 'Saving…' : 'Save changes' }}</button>
+        </div>
+      </form>
     </article>
   </section>
 
