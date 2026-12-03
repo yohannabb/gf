@@ -148,6 +148,29 @@ async function addBank() {
     ok('Bank added'); await loadBanks()
   } catch (e) { fail(e) }
 }
+/* edit an existing bank account */
+const editingBank = ref(null)
+const bankEdit = ref({})
+const savingBank = ref(false)
+function startEditBank(b) {
+  editingBank.value = editingBank.value === b.id ? null : b.id
+  bankEdit.value = { bankName: b.bankName, accountName: b.accountName, accountNumber: b.accountNumber }
+}
+async function saveBank(b) {
+  if (savingBank.value) return
+  savingBank.value = true
+  try {
+    await api.patch(`/api/admin/banks/${b.id}`, bankEdit.value)
+    ok('Bank account updated')
+    editingBank.value = null
+    await loadBanks()
+  } catch (e) {
+    fail(e)
+  } finally {
+    savingBank.value = false
+  }
+}
+
 async function toggleBank(b) { await api.patch(`/api/admin/banks/${b.id}`, { active: !b.active }); await loadBanks() }
 async function removeBank(b) {
   if (!(await ask(`Delete ${b.bankName}?`))) return
@@ -482,13 +505,41 @@ const dt = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: '
 
   <!-- BANKS -->
   <section v-if="tab === 'banks'">
-    <article v-for="b in banks" :key="b.id" class="card p-4 mb-3 flex items-center gap-3">
-      <div class="min-w-0 flex-1">
-        <b>{{ b.bankName }}</b>
-        <div class="muted text-[13px]">{{ b.accountName }} · {{ b.accountNumber }}</div>
+    <article v-for="b in banks" :key="b.id" class="card p-4 mb-3">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <b class="block text-[17px]">{{ b.bankName }}</b>
+          <div class="muted text-[13px]">{{ b.accountName }}</div>
+          <div class="font-display text-[20px] mt-1 break-all">{{ b.accountNumber }}</div>
+        </div>
+        <span class="text-[11px] font-bold px-2 py-1 rounded-full flex-none"
+              :style="{ color: b.active ? 'var(--green)' : 'var(--muted)', border: '1px solid ' + (b.active ? 'var(--green)' : 'var(--line)') }">
+          {{ b.active ? 'VISIBLE' : 'HIDDEN' }}
+        </span>
       </div>
-      <button class="chip" :class="{ on: b.active }" @click="toggleBank(b)">{{ b.active ? 'Active' : 'Hidden' }}</button>
-      <button class="btn btn-danger btn-sm" @click="removeBank(b)"><Icon name="trash" :size="16" /></button>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button class="btn btn-ghost btn-sm" style="color: var(--text)" @click="startEditBank(b)">
+          <Icon name="edit" :size="16" /> Edit
+        </button>
+        <button class="btn btn-ghost btn-sm" @click="toggleBank(b)">{{ b.active ? 'Hide' : 'Show' }}</button>
+        <button class="btn btn-danger btn-sm" @click="removeBank(b)"><Icon name="trash" :size="16" /></button>
+      </div>
+
+      <form v-if="editingBank === b.id" class="flex flex-col gap-3 mt-4 pt-4" style="border-top: 1px solid var(--line)"
+            @submit.prevent="saveBank(b)">
+        <b>Edit bank account</b>
+        <label class="label m-0">Bank name</label>
+        <div class="ibox"><input v-model="bankEdit.bankName" maxlength="80" required /></div>
+        <label class="label m-0">Account holder</label>
+        <div class="ibox"><input v-model="bankEdit.accountName" maxlength="80" required /></div>
+        <label class="label m-0">Account number</label>
+        <div class="ibox"><input v-model="bankEdit.accountNumber" maxlength="40" required /></div>
+        <p class="muted text-[12px] m-0">Customers see the new details straight away. Orders already placed are not changed.</p>
+        <div class="flex gap-2">
+          <button type="button" class="btn btn-ghost btn-sm flex-1" @click="editingBank = null">Cancel</button>
+          <button class="btn btn-green btn-sm flex-1" :disabled="savingBank">{{ savingBank ? 'Saving…' : 'Save changes' }}</button>
+        </div>
+      </form>
     </article>
     <form class="card p-4 flex flex-col gap-3" @submit.prevent="addBank">
       <b>Add bank account</b>
